@@ -1,6 +1,6 @@
 # テストを GitHub Actions で実行する。
-# 非公開リポジトリでも GitHub Free の無料枠（月 $12 分 ≒ Linux で約 2,000 分）で動く。
-# 1 回の実行は約 1 分。無料枠を使い切っても支払い方法が未登録なら課金されず、実行が止まるだけ。
+# 公開リポジトリなので、GitHub の標準ランナーでの実行は無料（無料枠も消費しない）。
+# 非公開に戻した場合は GitHub Free の無料枠（月 $12 分 ≒ Linux で約 2,000 分）の範囲で動く。1 回 20 秒ほど。
 name: test
 
 on:
@@ -9,7 +9,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 同じブランチで新しい実行が始まったら古い実行は止める（無料枠の節約）
+# 同じブランチで新しい実行が始まったら古い実行は止める（無駄な実行を減らす）
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   pytest:
-    # Linux が最も安い（Windows は約 1.7 倍、macOS は約 10 倍の速さで無料枠を消費する）
+    # 非公開に戻した場合は Linux が最も安い（Windows は約 1.7 倍、macOS は約 10 倍の速さで無料枠を消費する）
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

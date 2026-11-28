@@ -95,8 +95,8 @@ uv run pytest -m integration     # 統合テストだけ
 テストの方針とケース一覧は [docs/test-design.md](docs/test-design.md)、設計は [docs/design.md](docs/design.md)。
 
 `main` への push と Pull Request のたびに、GitHub Actions でも同じテストが自動で実行される
-（[.github/workflows/test.yml](.github/workflows/test.yml)、Linux で 1 回約 1 分）。
-非公開リポジトリでも GitHub Free の無料枠（月 $12 分 ≒ Linux で約 2,000 分）の範囲で動く。
+（[.github/workflows/test.yml](.github/workflows/test.yml)、Linux で 1 回 20 秒ほど）。
+公開リポジトリなので、この実行は無料（GitHub の無料枠も消費しない）。
 結果はリポジトリの Actions タブか、Pull Request の画面で確認できる。
 
 ## 5. フォルダ構成
