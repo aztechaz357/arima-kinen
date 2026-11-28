@@ -1,0 +1,37 @@
+# テストを GitHub Actions で実行する。
+# 非公開リポジトリでも GitHub Free の無料枠（月 $12 分 ≒ Linux で約 2,000 分）で動く。
+# 1 回の実行は約 1 分。無料枠を使い切っても支払い方法が未登録なら課金されず、実行が止まるだけ。
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同じブランチで新しい実行が始まったら古い実行は止める（無料枠の節約）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    # Linux が最も安い（Windows は約 1.7 倍、macOS は約 10 倍の速さで無料枠を消費する）
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      # Python のバージョンは .python-version（3.12）から uv が決める
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests
+        run: uv run --locked pytest -v
