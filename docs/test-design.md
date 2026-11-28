@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 対象 | `arima-kinen` v0.1.0（`arima/` パッケージ） |
-| 関連文書 | [設計書](design.md) |
+| 関連文書 | [設計書](design.md)・[用語集](glossary.md) |
 | テストコード | `tests/unit/`（単体）、`tests/integration/`（統合） |
 | ツール | pytest（uv の dev 依存） |
 | ケース数 | 219（単体 197 / 統合 22） |

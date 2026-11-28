@@ -3,6 +3,8 @@
 中山芝2500m 向けの決定論的モデル。同じ CSV なら必ず同じ予想になる。
 標準ライブラリのみ・外部依存なし。実行は [uv](https://docs.astral.sh/uv/) で行う。
 
+ドキュメント: [設計書](docs/design.md) / [テスト設計書](docs/test-design.md) / [用語集](docs/glossary.md)
+
 ## 目次
 
 <!-- toc -->
@@ -148,7 +150,7 @@ uv run pytest -m integration     # 統合テストだけ
 | `data/sample/` | 架空の動作確認用データ |
 | `tests/unit/` | 単体テスト |
 | `tests/integration/` | 統合テスト（コマンドを別プロセスで実行） |
-| `docs/` | 設計書・テスト設計書 |
+| `docs/` | 設計書・テスト設計書・用語集 |
 
 ## 6. CSV の列
 
