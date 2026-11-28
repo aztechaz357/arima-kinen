@@ -1,0 +1,21 @@
+[project]
+name = "arima-kinen"
+version = "0.1.0"
+description = "有馬記念（中山芝2500m）向け 重み付きスコア予想モデル"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+arima-predict = "arima.predict:main"
+arima-backtest = "arima.backtest:main"
+arima-template = "arima.template:template_main"
+arima-check = "arima.template:check_main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "arima"
+module-root = ""
