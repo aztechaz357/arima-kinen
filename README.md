@@ -3,18 +3,44 @@
 中山芝2500m 向けの決定論的モデル。同じ CSV なら必ず同じ予想になる。
 標準ライブラリのみ・外部依存なし。実行は [uv](https://docs.astral.sh/uv/) で行う。
 
-## セットアップ
+## 目次
+
+<!-- toc -->
+
+- [1. セットアップ](#1-セットアップ)
+- [2. 使い方](#2-使い方)
+  - [2.1. 予想](#21-予想)
+  - [2.2. 検証と重みの調整](#22-検証と重みの調整)
+  - [2.3. 架空データで試す](#23-架空データで試す)
+- [3. 過去データの入力](#3-過去データの入力)
+  - [3.1. 入力枠とチェック](#31-入力枠とチェック)
+  - [3.2. 入力のルール](#32-入力のルール)
+- [4. テスト](#4-テスト)
+- [5. フォルダ構成](#5-フォルダ構成)
+- [6. CSV の列](#6-csv-の列)
+- [7. モデルの中身](#7-モデルの中身)
+- [8. 注意](#8-注意)
+
+<!-- /toc -->
+
+## 1. セットアップ
 
 ```powershell
 uv sync
 ```
 
-## 使い方
+## 2. 使い方
+
+### 2.1. 予想
 
 ```powershell
 # 予想（--detail でファクター別の寄与も表示）
 uv run arima-predict data/2026/entries.csv --detail
+```
 
+### 2.2. 検証と重みの調整
+
+```powershell
 # 過去の有馬記念で検証
 uv run arima-backtest data/history
 
@@ -23,7 +49,18 @@ uv run arima-backtest data/history --tune --out config/weights.tuned.json
 uv run arima-predict data/2026/entries.csv --config config/weights.tuned.json
 ```
 
-## 過去データの入力
+### 2.3. 架空データで試す
+
+動作確認用の **架空データ** が `data/sample/` にある（実在の馬・レースではない）:
+
+```powershell
+uv run arima-predict data/sample/entries.csv --detail
+uv run arima-backtest data/sample/history --tune
+```
+
+## 3. 過去データの入力
+
+### 3.1. 入力枠とチェック
 
 `data/history/arima_2016.csv` 〜 `arima_2025.csv` に入力枠がある（馬番1〜16の行だけ用意済み）。
 Excel で開いて、1 年ずつ埋めていく。
@@ -36,7 +73,7 @@ uv run arima-check data/history
 uv run arima-template 2011-2015
 ```
 
-入力のルール:
+### 3.2. 入力のルール
 
 - **その年の有馬記念の「レース前」に分かっていた値を入れる。** たとえば 2020 年の `nakayama_top3` は
   2020 年有馬記念の前までの成績で、そのレース自体の結果を含めない。`early_pos`・`late_rank_avg` も
@@ -47,13 +84,7 @@ uv run arima-template 2011-2015
 - 着順まで入力した年だけがバックテストに使われる。途中の年は自動で除外されるので、少しずつ埋めてよい。
 - 主要列（能力・中山成績・位置取り・上がり順位・ローテ）を優先して埋め、血統・定性・オッズは後回しでよい。
 
-動作確認用の **架空データ** が `data/sample/` にある（実在の馬・レースではない）:
-
-```powershell
-uv run arima-predict data/sample/entries.csv --detail
-```
-
-## テスト
+## 4. テスト
 
 ```powershell
 uv run pytest                    # 全部（約 12 秒）
@@ -63,7 +94,7 @@ uv run pytest -m integration     # 統合テストだけ
 
 テストの方針とケース一覧は [docs/test-design.md](docs/test-design.md)、設計は [docs/design.md](docs/design.md)。
 
-## フォルダ構成
+## 5. フォルダ構成
 
 | パス | 中身 |
 | --- | --- |
@@ -79,7 +110,7 @@ uv run pytest -m integration     # 統合テストだけ
 | `tests/integration/` | 統合テスト（コマンドを別プロセスで実行） |
 | `docs/` | 設計書・テスト設計書 |
 
-## CSV の列
+## 6. CSV の列
 
 空欄は「平均扱い」(z=0) になるので、分からない項目は空けてよい。
 
@@ -106,7 +137,7 @@ uv run pytest -m integration     # 統合テストだけ
 
 `qualitative_score` は、パドック・調教・コメントを LLM に **固定のルールで** 点数化させて入れる想定（定性情報を扱う層）。
 
-## モデルの中身
+## 7. モデルの中身
 
 1. **展開推定**: `early_pos <= 0.25` の先行馬が 5 頭以上ならハイペース、2 頭以下ならスロー。
    スローなら前の馬の評価を上げ、ハイなら下げる。ハナ争いをする馬（0.1 以下）はハイペースで追加減点。
@@ -115,7 +146,9 @@ uv run pytest -m integration     # 統合テストだけ
 3. 各ファクターを出走馬の中で z 値に標準化（斤量・年齢は固定の物差し）→ 重みを掛けて合計。
 4. 勝率は `softmax(スコア / temperature)`、連対率・複勝率は Harville 公式で厳密計算。
 
-## 注意
+詳しくは [設計書](docs/design.md) を参照。
+
+## 8. 注意
 
 - **初期の重みは仮の値**。実データで `--tune` するまで、根拠のある数字ではない。
 - 有馬記念は年 1 回なので、10〜20 年分でも 10〜20 レースしかない。調整しすぎると過去に合わせ込むだけになる。
