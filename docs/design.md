@@ -42,11 +42,20 @@
 - [7. 確率計算の詳細](#7-確率計算の詳細)
   - [7.1. 勝率（softmax）](#71-勝率softmax)
   - [7.2. 連対率・複勝率（Harville 公式）](#72-連対率複勝率harville-公式)
-- [8. 設定（`config/weights.json`）](#8-設定configweightsjson)
-  - [8.1. `weights`](#81-weights)
-  - [8.2. `params`](#82-params)
-- [9. エラー処理](#9-エラー処理)
-- [10. 既知の制約と今後の拡張](#10-既知の制約と今後の拡張)
+- [8. 買い目の選択肢（`arima-bets`）](#8-買い目の選択肢arima-bets)
+  - [8.1. 目的](#81-目的)
+  - [8.2. 処理の流れ](#82-処理の流れ)
+  - [8.3. 券種と当たり判定](#83-券種と当たり判定)
+  - [8.4. オッズの決め方](#84-オッズの決め方)
+  - [8.5. 選択肢](#85-選択肢)
+    - [8.5.1. 評価指標](#851-評価指標)
+  - [8.6. クラス](#86-クラス)
+  - [8.7. シーケンス](#87-シーケンス)
+- [9. 設定（`config/weights.json`）](#9-設定configweightsjson)
+  - [9.1. `weights`](#91-weights)
+  - [9.2. `params`](#92-params)
+- [10. エラー処理](#10-エラー処理)
+- [11. 既知の制約と今後の拡張](#11-既知の制約と今後の拡張)
 
 <!-- /toc -->
 
@@ -87,6 +96,9 @@
 | `arima/predict.py` | 出走表から予想を出して表示する | `arima-predict` |
 | `arima/backtest.py` | 過去レースで検証し、重みを調整する | `arima-backtest` |
 | `arima/template.py` | 入力枠 CSV の作成と入力チェック | `arima-template` / `arima-check` |
+| `arima/bets.py` | 券種ごとの的中確率・オッズ・買い方の選択肢と予算配分・評価 | — |
+| `arima/report.py` | 買い目の選択肢をターミナル用の文字列と HTML にする | — |
+| `arima/advise.py` | 出走表から買い目の選択肢を作って表示・保存する | `arima-bets` |
 | `config/weights.json` | 重み（`weights`）とパラメータ（`params`） | — |
 | `data/` | 出走表・過去データ・架空サンプル | — |
 
@@ -98,14 +110,25 @@ flowchart LR
         P["arima-predict<br/>predict.py"]
         B["arima-backtest<br/>backtest.py"]
         T["arima-template / arima-check<br/>template.py"]
+        A["arima-bets<br/>advise.py"]
     end
     M["model.py<br/>（中核ロジック）"]
+    BT["bets.py<br/>（券種・オッズ・選択肢）"]
+    R["report.py<br/>（文字列・HTML）"]
     CFG[("config/weights.json")]
     E[("data/2026/entries.csv")]
+    O[("data/2026/odds.csv")]
     H[("data/history/*.csv")]
+    HTML[("reports/*.html")]
 
     P --> M
     B --> M
+    A --> M
+    A --> BT
+    A --> R
+    BT --> M
+    A -. 読む .-> O
+    A -. 書く .-> HTML
     P -. 読む .-> CFG
     B -. 読む / 書く .-> CFG
     P -. 読む .-> E
@@ -609,9 +632,202 @@ P(a が1着, b が2着, c が3着)   = P(a,b) × p_c / (1 − p_a − p_b)
 
 ---
 
-## 8. 設定（`config/weights.json`）
+## 8. 買い目の選択肢（`arima-bets`）
 
-### 8.1. `weights`
+### 8.1. 目的
+
+予想の確率から「何を・どれだけ・どう買うか」を、性格の違う複数の選択肢として示す。
+どれか 1 つを選ぶ前提で、各選択肢とも予算内で金額を決める。馬券の購入はしない。
+
+### 8.2. 処理の流れ
+
+```mermaid
+flowchart TD
+    S([開始]) --> P["予想（predict）<br/>各馬の勝率"]
+    P --> O["1〜3着の全ての並びの確率<br/>order_probs（Harville、16頭で 3,360 通り）"]
+    O --> T["券種ごとの的中確率の表<br/>bet_tables"]
+    T --> OD{"オッズは?"}
+    OD -- "オッズ表あり" --> R1["実際のオッズ"]
+    OD -- "単勝オッズのみ" --> R2["単勝は実際、他は推定<br/>（市場の確率と控除率から）"]
+    OD -- "なし" --> R3["必要オッズだけ示す"]
+    R1 --> PL
+    R2 --> PL
+    R3 --> PL
+    PL["選択肢を作る<br/>堅実 / バランス / 高配当 / 期待値 / 見送り"] --> AL["予算を 100 円単位で配分"]
+    AL --> EV["全ての並びを数え上げて評価<br/>的中率・期待回収率・プラスになる確率・払戻の幅"]
+    EV --> OUT["ターミナルに表示、--html で HTML を保存"]
+    OUT --> X([終了])
+```
+
+### 8.3. 券種と当たり判定
+
+1〜3着が a → b → c のときの当たり（`hits`）。
+
+| 券種 | 当たり | 順序 | 控除率 |
+| --- | --- | --- | --- |
+| 単勝 | 1着 | — | 20% |
+| 複勝 | 3着以内（5〜7頭は2着以内、4頭以下は発売なし） | — | 20% |
+| 馬連 | 1・2着の2頭（順不同） | なし | 22.5% |
+| ワイド | 2頭とも3着以内 | なし | 22.5% |
+| 馬単 | 1着 → 2着 | あり | 25% |
+| 三連複 | 1〜3着の3頭（順不同） | なし | 25% |
+| 三連単 | 1着 → 2着 → 3着 | あり | 27.5% |
+
+枠連は枠の割り当てが必要なため対象外。
+
+### 8.4. オッズの決め方
+
+優先順位は **オッズ表（`--odds`）> 出走表の単勝オッズ > 推定**。
+
+推定オッズは、単勝オッズから市場の勝率（`1/オッズ` を合計 1 に正規化）を求め、
+モデルと同じ Harville 公式で買い目の市場の確率を出して、控除率を引いて計算する。
+
+```
+推定オッズ = (1 − 控除率) ÷ 市場の確率   （0.1 未満切り捨て、最低 1.0）
+```
+
+オッズが 1 つもなければ期待値は出さず、`必要オッズ = 1 ÷ 的中確率` を示す。
+
+オッズ表（`data/2026/odds.csv`）の形式:
+
+| 列 | 例 | 説明 |
+| --- | --- | --- |
+| `type` | 馬連 | 券種 |
+| `combo` | `3-7`、`3→7→1` | 馬番。区切りは `-` `→` `>` など何でもよい。順序のない券種は並べ替える |
+| `odds` | 12.5 | オッズ（1.0 以上）。複勝・ワイドは幅の下限を入れる |
+
+### 8.5. 選択肢
+
+| 選択肢 | 買い目 | 金額の配分 |
+| --- | --- | --- |
+| 堅実 | 複勝 ◎、ワイド ◎-○・◎-▲（3点） | 払戻がそろうように（オッズがなければ均等） |
+| バランス | 三連複 上位5頭ボックス（10点） | 同上 |
+| 高配当 | 三連単 1着 ◎○ / 2着 ◎○▲ / 3着 上位5頭（12点） | 同上 |
+| 期待値 | 単勝・複勝（全馬）、馬連・ワイド・馬単・三連複（上位6頭）、三連単（上位5頭）から、期待値 1.2 以上・的中確率 1% 以上を最大 8 点 | 1/4 ケリー、1点は予算の 25% まで。予算は使い切らない |
+| 見送り | なし | 0 円 |
+
+- **払戻がそろうように**: 金額をオッズの逆数に比例させる。どれが当たっても払戻がほぼ同じになる。
+- **1/4 ケリー**: `f = (的中確率 × オッズ − 1) ÷ (オッズ − 1)` の 1/4 を予算に掛ける。
+- 予算が `点数 × 100 円` に足りない選択肢は、買い目だけ示して「予算不足」と表示する。
+- 期待値の選択肢で条件を満たす買い目がなければ、見送りを勧める。
+
+#### 8.5.1. 評価指標
+
+全ての着順（3,360 通り）について払戻を計算し、確率で重み付けして集計する。
+複勝とワイドのように同時に当たる買い目も、重複せずに正しく数えられる。
+
+| 指標 | 計算 |
+| --- | --- |
+| 的中率 | どれか 1 つ以上が当たる着順の確率の合計 |
+| 期待回収率 | Σ 確率 × 払戻 ÷ 購入額 |
+| プラスになる確率 | 払戻 > 購入額 になる着順の確率の合計（トリガミを除く） |
+| 当たったときの払戻 | 当たる着順での払戻の最小〜最大 |
+
+### 8.6. クラス
+
+```mermaid
+classDiagram
+    direction LR
+    class Bet {
+        <<frozen dataclass>>
+        +str type
+        +tuple horses
+        +of(type, horses) Bet
+        +combo str
+        +key str
+    }
+    class Odds {
+        <<frozen dataclass>>
+        +float value
+        +str source
+    }
+    class Ticket {
+        <<dataclass>>
+        +Bet bet
+        +int stake
+        +float prob
+        +Odds odds
+        +ev float
+        +break_even float
+    }
+    class Plan {
+        <<dataclass>>
+        +str key
+        +str short
+        +str title
+        +list~str~ how_to_buy
+        +list~Ticket~ tickets
+        +str note
+        +int total
+        +float hit_prob
+        +float expected_return
+        +float profit_prob
+        +roi float
+    }
+    class BetBook {
+        +int n
+        +list ranking
+        +dict orders
+        +dict model
+        +dict market
+        +odds_mode str
+        +prob(bet) float
+        +odds(bet) Odds
+        +ticket(bet, stake) Ticket
+    }
+    class ValueRule {
+        <<frozen dataclass>>
+        +float min_ev
+        +float min_prob
+        +float kelly_fraction
+        +float max_share
+        +int max_tickets
+    }
+    Ticket --> Bet
+    Ticket --> Odds
+    Plan "1" *-- "0..*" Ticket
+    BetBook ..> Ticket : 作る
+    BetBook ..> Prediction : 使う
+```
+
+### 8.7. シーケンス
+
+```mermaid
+sequenceDiagram
+    actor U as ユーザー
+    participant A as advise.main
+    participant M as model
+    participant B as bets
+    participant R as report
+    participant FS as ファイル
+
+    U->>A: uv run arima-bets entries.csv --budget 10000 --odds odds.csv --html reports/bets.html
+    A->>M: load_entries / load_config / predict
+    M-->>A: Prediction
+    opt --odds あり
+        A->>B: load_odds_table(odds.csv)
+        B-->>A: オッズ表
+    end
+    A->>B: BetBook(prediction, オッズ表)
+    B->>B: order_probs → bet_tables（モデル・市場）
+    A->>B: build_plans(book, 予算)
+    loop 5 つの選択肢
+        B->>B: 買い目を作る → 配分 → evaluate
+    end
+    B-->>A: list[Plan]
+    A->>R: render_text
+    R-->>U: 比較表と買い方
+    opt --html あり
+        A->>R: render_html
+        A->>FS: HTML を保存
+    end
+```
+
+---
+
+## 9. 設定（`config/weights.json`）
+
+### 9.1. `weights`
 
 | キー | 初期値 | 備考 |
 | --- | --- | --- |
@@ -629,7 +845,7 @@ P(a が1着, b が2着, c が3着)   = P(a,b) × p_c / (1 − p_a − p_b)
 
 初期値は仮の値で、実データでの `--tune` を前提とする。
 
-### 8.2. `params`
+### 9.2. `params`
 
 | キー | 初期値 | 意味 |
 | --- | --- | --- |
@@ -650,7 +866,7 @@ P(a が1着, b が2着, c が3着)   = P(a,b) × p_c / (1 − p_a − p_b)
 
 ---
 
-## 9. エラー処理
+## 10. エラー処理
 
 | 場面 | 挙動 |
 | --- | --- |
@@ -663,10 +879,14 @@ P(a が1着, b が2着, c が3着)   = P(a,b) × p_c / (1 − p_a − p_b)
 | 範囲外の値（early_pos > 1 など） | `arima-check` が NG として報告。`arima-predict` はそのまま計算してしまうので、事前にチェックする |
 | 標準偏差が 0（全馬同じ値） | そのファクターは全馬 z = 0（差がつかない） |
 | 値のある馬が 1 頭以下 | そのファクターは全馬 z = 0 |
+| オッズ表の誤り（未対応の券種・頭数違い・数値でない・1.0 未満） | `arima-bets` が行番号付きの「入力エラー」でコード 1 |
+| 予算が 100 円未満 | `arima-bets` が「入力エラー」でコード 1 |
+| 予算が選択肢の点数 × 100 円に足りない | その選択肢だけ「予算不足」と表示し、買い目は示す |
+| 出走が 3 頭未満 | 買い目を作れないので「入力エラー」 |
 
 ---
 
-## 10. 既知の制約と今後の拡張
+## 11. 既知の制約と今後の拡張
 
 | 制約 | 影響 | 拡張案 |
 | --- | --- | --- |
@@ -676,3 +896,7 @@ P(a が1着, b が2着, c が3着)   = P(a,b) × p_c / (1 − p_a − p_b)
 | `params` は手動 | しきい値が最適とは限らない | `params` も探索対象にする（過学習に注意） |
 | 定性情報は外部で点数化 | 再現性が点数化の方法に左右される | LLM に固定のルール（プロンプトと採点表）で点数化させ、結果を CSV に保存する |
 | 当日の馬場（内伸び・外伸び） | 枠順の評価が固定 | `gate` の向きを当日の傾向で切り替えるパラメータを追加 |
+| 単勝以外のオッズは推定 | 実際のオッズと違うと期待値がずれる | 直前のオッズをオッズ表に入れる（取り込みの自動化は範囲外） |
+| 複勝・ワイドの実際のオッズは幅 | 1 つの値では表せない | 幅の下限を入れて控えめに評価する |
+| 枠連に未対応 | — | 枠の割り当てを出走表に追加する |
+| ケリー基準を買い目ごとに独立に計算 | 同時に当たる・当たらない関係を無視した近似 | 1/4 に抑え、1 点の上限も設けている。厳密にするなら全買い目を同時に最適化する |

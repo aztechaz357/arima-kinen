@@ -11,7 +11,8 @@
 - [2. 使い方](#2-使い方)
   - [2.1. 予想](#21-予想)
   - [2.2. 検証と重みの調整](#22-検証と重みの調整)
-  - [2.3. 架空データで試す](#23-架空データで試す)
+  - [2.3. 買い目の選択肢（何を・どれだけ・どう買うか）](#23-買い目の選択肢何をどれだけどう買うか)
+  - [2.4. 架空データで試す](#24-架空データで試す)
 - [3. 過去データの入力](#3-過去データの入力)
   - [3.1. 入力枠とチェック](#31-入力枠とチェック)
   - [3.2. 入力のルール](#32-入力のルール)
@@ -49,13 +50,42 @@ uv run arima-backtest data/history --tune --out config/weights.tuned.json
 uv run arima-predict data/2026/entries.csv --config config/weights.tuned.json
 ```
 
-### 2.3. 架空データで試す
+### 2.3. 買い目の選択肢（何を・どれだけ・どう買うか）
+
+予想の確率から、性格の違う 5 つの買い方を予算内で作り、比べられるように表示する。
+`--html` を付けると、ブラウザで開ける 1 ファイルのレポートも保存する。
+
+```powershell
+uv run arima-bets data/2026/entries.csv --budget 10000 --html reports/bets.html
+```
+
+| 選択肢 | 買い目 | 向いている人 |
+| --- | --- | --- |
+| 堅実 | 複勝 ◎、ワイド ◎-○・◎-▲ | 当たる回数を重視したい |
+| バランス | 三連複 上位5頭ボックス（10点） | 当たりやすさと配当の両方がほしい |
+| 高配当 | 三連単 フォーメーション（12点） | 当たりは少なくても大きく勝ちたい |
+| 期待値 | オッズに対して割安な買い目だけ（1/4 ケリーで金額を決める） | 長い目で回収率を上げたい |
+| 見送り | 買わない | モデルに自信が持てない・妙味がない |
+
+選択肢ごとに、的中率・期待回収率・プラスになる確率（トリガミを除く）・当たったときの払戻の幅を出す。
+買い目ごとには、的中率・オッズ・**必要オッズ**（これ以上なら期待値がプラス）・期待値を出す。
+
+オッズの扱い:
+
+- 出走表の `odds`（単勝オッズ）があれば、単勝以外のオッズは JRA の控除率を引いて **推定** する。
+- 実際のオッズを使うなら、`data/2026/odds.csv` に `type,combo,odds`（例: `馬連,3-7,12.5`、`三連単,3→7→1,250`）で入れて `--odds data/2026/odds.csv` を付ける。表にない買い目は推定オッズを使う。
+- オッズが 1 つもなければ期待値は出さず、必要オッズだけ示す（実際のオッズと比べて判断する）。
+
+馬券の購入はこのツールでは行わない。モデルが未検証のうちは、確率は目安として扱うこと。
+
+### 2.4. 架空データで試す
 
 動作確認用の **架空データ** が `data/sample/` にある（実在の馬・レースではない）:
 
 ```powershell
 uv run arima-predict data/sample/entries.csv --detail
 uv run arima-backtest data/sample/history --tune
+uv run arima-bets data/sample/entries.csv --odds data/sample/odds.csv --html reports/sample_bets.html
 ```
 
 ## 3. 過去データの入力
@@ -87,7 +117,7 @@ uv run arima-template 2011-2015
 ## 4. テスト
 
 ```powershell
-uv run pytest                    # 全部（約 12 秒）
+uv run pytest                    # 全部（約 13 秒）
 uv run pytest tests/unit         # 単体テストだけ（約 1 秒）
 uv run pytest -m integration     # 統合テストだけ
 ```
@@ -107,7 +137,12 @@ uv run pytest -m integration     # 統合テストだけ
 | `arima/predict.py` | 予想 CLI（`arima-predict`） |
 | `arima/backtest.py` | 検証・重み調整 CLI（`arima-backtest`） |
 | `arima/template.py` | 入力枠の作成・入力チェック CLI（`arima-template` / `arima-check`） |
+| `arima/bets.py` | 券種ごとの的中確率・オッズ・買い方の選択肢・予算配分 |
+| `arima/report.py` | 買い目の選択肢のターミナル表示・HTML レポート |
+| `arima/advise.py` | 買い目の選択肢 CLI（`arima-bets`） |
 | `config/weights.json` | 重みとパラメータ |
+| `data/2026/odds.csv` | 2026年のオッズ表の入力枠（任意。`type,combo,odds`） |
+| `reports/` | arima-bets の HTML の保存先（git では管理しない） |
 | `data/2026/entries.csv` | 2026年の出走表の入力枠（枠順確定後に記入） |
 | `data/history/` | 過去の有馬記念 2016〜2025 の入力枠（1年1ファイル、`finish` 列付き） |
 | `data/sample/` | 架空の動作確認用データ |
