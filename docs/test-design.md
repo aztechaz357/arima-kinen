@@ -288,6 +288,10 @@ uv run pytest -m integration
 
 所要時間の目安: 全体で約 12 秒（単体は約 1 秒。統合は `--tune` を含むため長い）。
 
+GitHub Actions（`.github/workflows/test.yml`）でも、`main` への push と Pull Request のたびに
+Ubuntu 上で `uv sync --locked` → `uv run --locked pytest -v` を実行する。
+`--locked` により、`uv.lock` が `pyproject.toml` と食い違っていれば失敗する。
+
 ---
 
 ## 10. テストの有効性の確認（ミューテーション）
@@ -313,5 +317,4 @@ uv run pytest -m integration
 | --- | --- | --- |
 | `arima-predict` は範囲外の値（early_pos > 1 など）をそのまま計算する | [設計書 9.](design.md#9-エラー処理) のとおり。テストでは仕様として扱い、検出は `arima-check` で確認 | predict 側でも弾くなら、その時にテストを追加 |
 | モデルの精度 | 実データがないため対象外 | 実データ入力後、バックテストの成績を記録する |
-| CI | なし（ローカル実行のみ） | GitHub Actions で `uv run pytest` を実行する |
 | `params`（しきい値）の妥当性 | 計算が式どおりかだけを確認 | 実データで感度を確認する |
