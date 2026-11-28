@@ -11,6 +11,7 @@ arima-predict = "arima.predict:main"
 arima-backtest = "arima.backtest:main"
 arima-template = "arima.template:template_main"
 arima-check = "arima.template:check_main"
+arima-bets = "arima.advise:main"
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]

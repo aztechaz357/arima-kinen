@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,7 @@ COMMANDS = {
     "backtest": "arima.backtest:main",
     "template": "arima.template:template_main",
     "check": "arima.template:check_main",
+    "bets": "arima.advise:main",
 }
 
 
@@ -212,9 +214,74 @@ def test_check_reports_missing_path(tmp_path):
 
 
 def test_console_scripts_are_registered():
-    """IT-15 uv run で使う 4 つのコマンドがパッケージに登録されている。"""
+    """IT-15 uv run で使う 5 つのコマンドがパッケージに登録されている。"""
     eps = {ep.name: ep.value for ep in entry_points(group="console_scripts")}
     assert eps.get("arima-predict") == "arima.predict:main"
     assert eps.get("arima-backtest") == "arima.backtest:main"
     assert eps.get("arima-template") == "arima.template:template_main"
     assert eps.get("arima-check") == "arima.template:check_main"
+    assert eps.get("arima-bets") == "arima.advise:main"
+
+
+# ---------------------------------------------------------------- arima-bets
+
+SAMPLE_ODDS = SAMPLE_DIR / "odds.csv"
+PLAN_SHORTS = ("堅実", "バランス", "高配当", "期待値", "見送り")
+
+
+def test_bets_sample_with_html(tmp_path):
+    """IT-16 架空サンプルで 5 つの選択肢を表示し、HTML を保存する。"""
+    out = tmp_path / "r" / "bets.html"
+    p = run("bets", SAMPLE_ENTRIES, "--budget", "10000", "--html", out)
+    assert p.returncode == 0, p.stderr
+    assert "予算 10,000 円" in p.stdout and "単勝オッズからの推定" in p.stdout
+    assert all(s in p.stdout for s in PLAN_SHORTS)
+    assert "三連複 ボックス" in p.stdout and "三連単 フォーメーション" in p.stdout
+    html = out.read_text(encoding="utf-8")
+    assert "選択肢の比較" in html and html.count('class="card"') == 5
+    assert "HTML を保存しました" in p.stdout
+
+
+def test_bets_budget_is_respected():
+    """IT-17 どの選択肢も予算（100 円単位に切り捨て）を超えない。"""
+    p = run("bets", SAMPLE_ENTRIES, "--budget", "3050")
+    assert p.returncode == 0, p.stderr
+    totals = [int(m.replace(",", "")) for m in re.findall(r"合計 ([\d,]+) 円", p.stdout)]
+    assert totals and all(t <= 3000 for t in totals)
+
+
+def test_bets_with_odds_table():
+    """IT-18 オッズ表を渡すと、そのオッズが使われる（表示がオッズ表モードになる）。"""
+    p = run("bets", SAMPLE_ENTRIES, "--odds", SAMPLE_ODDS)
+    assert p.returncode == 0, p.stderr
+    assert "オッズ表の実際のオッズ" in p.stdout
+
+
+def test_bets_without_odds(tmp_path):
+    """IT-19 オッズがなければ期待値重視は作れないと表示し、他の選択肢は出す。"""
+    path = write_csv(tmp_path / "e.csv", valid_rows(10, with_finish=False), ENTRY_COLUMNS)
+    p = run("bets", path, "--html", tmp_path / "b.html")
+    assert p.returncode == 0, p.stderr
+    assert "オッズなし" in p.stdout and "オッズがないため作れません" in p.stdout
+    assert "必要オッズ" in (tmp_path / "b.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--odds", "BAD"], "入力エラー"),
+    (["--budget", "50"], "100 円以上"),
+])
+def test_bets_input_errors(tmp_path, args, message):
+    """IT-20 壊れたオッズ表・少なすぎる予算は、トレースバックなしで入力エラー（終了コード1）。"""
+    if "BAD" in args:
+        bad = tmp_path / "o.csv"
+        bad.write_text("type,combo,odds\n枠連,1-2,10\n", encoding="utf-8")
+        args = ["--odds", bad]
+    p = run("bets", SAMPLE_ENTRIES, *args)
+    assert p.returncode == 1 and message in p.stderr and "Traceback" not in p.stderr
+
+
+def test_bets_is_deterministic(tmp_path):
+    """IT-21 同じ入力なら、ターミナル出力も HTML も完全に一致する。"""
+    a, b = run("bets", SAMPLE_ENTRIES, "--html", tmp_path / "a.html"), run("bets", SAMPLE_ENTRIES, "--html", tmp_path / "b.html")
+    assert a.stdout.replace("a.html", "") == b.stdout.replace("b.html", "")
+    assert (tmp_path / "a.html").read_bytes() == (tmp_path / "b.html").read_bytes()
