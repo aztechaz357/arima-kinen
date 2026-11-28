@@ -40,6 +40,9 @@ def load_races(folder: str | Path, params: dict) -> list[Race]:
         if not any(h.finish for h in horses):
             skipped.append(path.name)
             continue
+        if not any(h.finish == 1 for h in horses):
+            skipped.append(f"{path.name}（1着の馬がいない）")
+            continue
         _, _, z = factor_zscores(horses, params)
         races.append(Race(path.stem, z, [h.finish or 99 for h in horses]))
     if skipped:

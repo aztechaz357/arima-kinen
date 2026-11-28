@@ -216,6 +216,11 @@ def softmax(scores: list[float], temperature: float) -> list[float]:
 
 def harville_place_probs(win: list[float]) -> tuple[list[float], list[float]]:
     """Harville 公式で各馬の 2着内率・3着内率を厳密計算する。"""
+    # 勝率 1.0 の馬がいると (1 - p) で 0 除算になるので、ごく小さい下限を付けて正規化し直す
+    # （1e-12 だと 1 - p の桁落ちで誤差が 1e-5 程度出るため 1e-9）
+    floored = [max(p, 1e-9) for p in win]
+    total = sum(floored)
+    win = [p / total for p in floored]
     n = len(win)
     top2 = [0.0] * n
     top3 = [0.0] * n

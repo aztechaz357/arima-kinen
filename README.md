@@ -53,6 +53,16 @@ uv run arima-template 2011-2015
 uv run arima-predict data/sample/entries.csv --detail
 ```
 
+## テスト
+
+```powershell
+uv run pytest                    # 全部（約 12 秒）
+uv run pytest tests/unit         # 単体テストだけ（約 1 秒）
+uv run pytest -m integration     # 統合テストだけ
+```
+
+テストの方針とケース一覧は [docs/test-design.md](docs/test-design.md)、設計は [docs/design.md](docs/design.md)。
+
 ## フォルダ構成
 
 | パス | 中身 |
@@ -65,6 +75,9 @@ uv run arima-predict data/sample/entries.csv --detail
 | `data/2026/entries.csv` | 2026年の出走表の入力枠（枠順確定後に記入） |
 | `data/history/` | 過去の有馬記念 2016〜2025 の入力枠（1年1ファイル、`finish` 列付き） |
 | `data/sample/` | 架空の動作確認用データ |
+| `tests/unit/` | 単体テスト |
+| `tests/integration/` | 統合テスト（コマンドを別プロセスで実行） |
+| `docs/` | 設計書・テスト設計書 |
 
 ## CSV の列
 

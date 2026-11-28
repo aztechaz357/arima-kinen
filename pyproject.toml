@@ -19,3 +19,14 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "arima"
 module-root = ""
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: CLI を別プロセスで動かす統合テスト",
+]
